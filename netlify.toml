@@ -1,0 +1,16 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# If you use environment variables (e.g., SUPABASE_URL, SUPABASE_ANON_KEY),
+# set them in the Netlify UI under Site settings → Build & deploy → Environment.
+# Example:
+# [build.environment]
+#   SUPABASE_URL = "https://YOUR.supabase.co"
+#   SUPABASE_ANON_KEY = "YOUR_PUBLIC_ANON_KEY"
+
+# SPA fallback for client-side routing
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

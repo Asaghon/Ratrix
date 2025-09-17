@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ratrix - Comparison Matrix Tool</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide-react@0.344.0/dist/umd/lucide-react.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+            background: #111827;
+            color: #f9fafb;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useCallback, useRef } = React;
+        const { Plus, Minus, Download, Upload, Link2, Eye, EyeOff, X, RotateCcw, Lock, Unlock, Hash, Trophy, MoreVertical, GripVertical, GripHorizontal } = lucideReact;
+
+        function App() {
+            const [items, setItems] = useState([]);
+            const [criteria, setCriteria] = useState([]);
+            const [scores, setScores] = useState([]);
+            const [showWeights, setShowWeights] = useState(false);
+            const [sortType, setSortType] = useState('order');
+            const fileInputRef = useRef(null);
+
+            useEffect(() => {
+                const saved = localStorage.getItem('ratrix-data');
+                if (saved) {
+                    try {
+                        const data = JSON.parse(saved);
+                        setItems(data.items || []);
+                        setCriteria(data.criteria || []);
+                        setScores(data.scores || []);
+                        setShowWeights(data.showWeights || false);
+                    } catch (e) {
+                        console.warn('Failed to load data:', e);
+                    }
+                }
+            }, []);
+
+            useEffect(() => {
+                const data = { items, criteria, scores, showWeights };
+                localStorage.setItem('ratrix-data', JSON.stringify(data));
+            }, [items, criteria, scores, showWeights]);
+
+            const generateId = () => Math.random().toString(36).substr(2, 9);
+
+            const addItem = () => {
+                const newItem = {
+                    id: generateId(),
+                    name: `Item ${items.length + 1}`,
+                    locked: false,
+                    order: items.length
+                };
+                setItems([...items, newItem]);
+            };
+
+            const addCriteria = (type) => {
+                const newCriteria = {
+                    id: generateId(),
+                    name: type === 'notes' ? `Notes ${criteria.filter(c => c.type === 'notes').length + 1}` : 
+                          `${type.charAt(0).toUpperCase() + type.slice(1)} ${criteria.filter(c => c.type === type).length + 1}`,
+                    type,
+                    weight: 1,
+                    locked: false,
+                    order: criteria.length
+                };
+                setCriteria([...criteria, newCriteria]);
+            };
+
+            const updateItemName = (id, name) => {
+                setItems(items.map(item => item.id === id ? { ...item, name } : item));
+            };
+
+            const updateCriteriaName = (id, name) => {
+                setCriteria(criteria.map(c => c.id === id ? { ...c, name } : c));
+            };
+
+            const updateCriteriaWeight = (id, weight) => {
+                setCriteria(criteria.map(c => c.id === id ? { ...c, weight: Math.max(0.1, weight) } : c));
+            };
+
+            const deleteItem = (id) => {
+                setItems(items.filter(item => item.id !== id));
+                setScores(scores.filter(score => score.itemId !== id));
+            };
+
+            const deleteCriteria = (id) => {
+                setCriteria(criteria.filter(c => c.id !== id));
+                setScores(scores.filter(score => score.criteriaId !== id));
+            };
+
+            const getScore = (itemId, criteriaId) => {
+                const score = scores.find(s => s.itemId === itemId && s.criteriaId === criteriaId);
+                return score ? score.value : 0;
+            };
+
+            const updateScore = (itemId, criteriaId, value) => {
+                const existingIndex = scores.findIndex(s => s.itemId === itemId && s.criteriaId === criteriaId);
+                const newScore = { itemId, criteriaId, value };
+                
+                if (existingIndex >= 0) {
+                    const newScores = [...scores];
+                    newScores[existingIndex] = newScore;
+                    setScores(newScores);
+                } else {
+                    setScores([...scores, newScore]);
+                }
+            };
+
+            const adjustScore = (itemId, criteriaId, delta) => {
+                const currentScore = getScore(itemId, criteriaId);
+                const numericScore = typeof currentScore === 'number' ? currentScore : 0;
+                updateScore(itemId, criteriaId, numericScore + delta);
+            };
+
+            const calculateWeightedScore = (itemId) => {
+                let positiveScore = 0;
+                let negativeScore = 0;
+
+                criteria.forEach(c => {
+                    if (c.type === 'notes') return;
+                    
+                    const score = getScore(itemId, c.id);
+                    const numericScore = typeof score === 'number' ? score : 0;
+                    const weightedScore = numericScore * c.weight;
+                    
+                    if (c.type === 'positive') {
+                        positiveScore += weightedScore;
+                    } else if (c.type === 'negative') {
+                        negativeScore += weightedScore;
+                    }
+                });
+
+                return positiveScore - negativeScore;
+            };
+
+            const getSortedItems = () => {
+                const itemsCopy = [...items];
+                switch (sortType) {
+                    case 'score':
+                        return itemsCopy.sort((a, b) => calculateWeightedScore(b.id) - calculateWeightedScore(a.id));
+                    case 'alphabetical':
+                        return itemsCopy.sort((a, b) => a.name.localeCompare(b.name));
+                    default:
+                        return itemsCopy.sort((a, b) => (a.order || 0) - (b.order || 0));
+                }
+            };
+
+            const getSortedCriteria = () => {
+                return [...criteria].sort((a, b) => (a.order || 0) - (b.order || 0));
+            };
+
+            const exportData = () => {
+                const data = { items, criteria, scores, showWeights };
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'ratrix-data.json';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            };
+
+            const importData = (event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const data = JSON.parse(e.target?.result);
+                        setItems(data.items || []);
+                        setCriteria(data.criteria || []);
+                        setScores(data.scores || []);
+                        setShowWeights(data.showWeights || false);
+                    } catch (error) {
+                        alert('Invalid JSON file');
+                    }
+                };
+                reader.readAsText(file);
+                
+                if (fileInputRef.current) {
+                    fileInputRef.current.value = '';
+                }
+            };
+
+            const clearAll = () => {
+                if (confirm('Are you sure you want to clear all data? This cannot be undone.')) {
+                    setItems([]);
+                    setCriteria([]);
+                    setScores([]);
+                    setShowWeights(false);
+                }
+            };
+
+            const getCriteriaTypeColor = (type) => {
+                switch (type) {
+                    case 'positive': return 'text-green-400';
+                    case 'negative': return 'text-red-400';
+                    case 'notes': return 'text-blue-400';
+                }
+            };
+
+            const getCriteriaTypeBg = (type) => {
+                switch (type) {
+                    case 'positive': return 'bg-green-900/20 border-green-700';
+                    case 'negative': return 'bg-red-900/20 border-red-700';
+                    case 'notes': return 'bg-blue-900/20 border-blue-700';
+                }
+            };
+
+            const sortedItems = getSortedItems();
+            const sortedCriteria = getSortedCriteria();
+
+            return React.createElement('div', { className: "min-h-screen bg-gray-900 text-gray-100" },
+                React.createElement('div', { className: "bg-gray-800 border-b border-gray-700 px-4 py-4" },
+                    React.createElement('div', { className: "max-w-7xl mx-auto" },
+                        React.createElement('div', { className: "flex flex-col sm:flex-row sm:items-center justify-between gap-4" },
+                            React.createElement('h1', { className: "text-2xl font-bold text-white" }, "Ratrix"),
+                            
+                            React.createElement('div', { className: "flex flex-wrap items-center gap-2" },
+                                React.createElement('div', { className: "flex items-center gap-1 bg-gray-700 rounded-lg p-1" },
+                                    ['order', 'score', 'alphabetical'].map((type) =>
+                                        React.createElement('button', {
+                                            key: type,
+                                            onClick: () => setSortType(type),
+                                            className: `flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors ${
+                                                sortType === type 
+                                                    ? 'bg-blue-600 text-white' 
+                                                    : 'text-gray-300 hover:text-white hover:bg-gray-600'
+                                            }`
+                                        },
+                                            type === 'order' ? React.createElement(Hash, { size: 16 }) :
+                                            type === 'score' ? React.createElement(Trophy, { size: 16 }) :
+                                            React.createElement(MoreVertical, { size: 16 }),
+                                            type === 'order' ? 'Order' : type === 'score' ? 'Score' : 'A-Z'
+                                        )
+                                    )
+                                ),
+                                
+                                React.createElement('button', {
+                                    onClick: () => setShowWeights(!showWeights),
+                                    className: "flex items-center gap-2 px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors text-sm"
+                                },
+                                    React.createElement(showWeights ? EyeOff : Eye, { size: 16 }),
+                                    "Weights"
+                                ),
+                                
+                                React.createElement('button', {
+                                    onClick: exportData,
+                                    className: "flex items-center gap-2 px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors text-sm"
+                                },
+                                    React.createElement(Download, { size: 16 }),
+                                    "Export"
+                                ),
+                                
+                                React.createElement('button', {
+                                    onClick: () => fileInputRef.current?.click(),
+                                    className: "flex items-center gap-2 px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors text-sm"
+                                },
+                                    React.createElement(Upload, { size: 16 }),
+                                    "Import"
+                                ),
+
+                                React.createElement('button', {
+                                    onClick: clearAll,
+                                    className: "flex items-center gap-2 px-3 py-2 bg-red-600 hover:bg-red-700 rounded-lg transition-colors text-sm"
+                                },
+                                    React.createElement(RotateCcw, { size: 16 }),
+                                    "Clear All"
+                                )
+                            )
+                        )
+                    )
+                ),
+
+                React.createElement('div', { className: "max-w-7xl mx-auto p-4" },
+                    React.createElement('div', { className: "mb-6 space-y-4" },
+                        React.createElement('div', { className: "flex flex-wrap gap-2" },
+                            React.createElement('button', {
+                                onClick: addItem,
+                                className: "flex items-center gap-2 px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors"
+                            },
+                                React.createElement(Plus, { size: 16 }),
+                                "Add Item"
+                            ),
+                            
+                            React.createElement('button', {
+                                onClick: () => addCriteria('positive'),
+                                className: "flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg transition-colors"
+                            },
+                                React.createElement(Plus, { size: 16 }),
+                                "Positive Criteria"
+                            ),
+                            
+                            React.createElement('button', {
+                                onClick: () => addCriteria('negative'),
+                                className: "flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-700 rounded-lg transition-colors"
+                            },
+                                React.createElement(Plus, { size: 16 }),
+                                "Negative Criteria"
+                            ),
+                            
+                            React.createElement('button', {
+                                onClick: () => addCriteria('notes'),
+                                className: "flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
+                            },
+                                React.createElement(Plus, { size: 16 }),
+                                "Notes"
+                            )
+                        )
+                    ),
+
+                    (items.length > 0 || criteria.length > 0) && React.createElement('div', { className: "bg-gray-800 rounded-lg border border-gray-700 overflow-x-auto" },
+                        React.createElement('table', { className: "w-full" },
+                            React.createElement('thead', null,
+                                React.createElement('tr', { className: "border-b border-gray-700" },
+                                    React.createElement('th', { className: "px-4 py-3 text-left font-medium text-gray-300 min-w-[200px]" },
+                                        "Items"
+                                    ),
+                                    sortedCriteria.map((c) =>
+                                        React.createElement('th', {
+                                            key: c.id,
+                                            className: `px-4 py-3 text-center min-w-[120px] relative ${getCriteriaTypeBg(c.type)}`
+                                        },
+                                            React.createElement('div', { className: "space-y-2" },
+                                                React.createElement('input', {
+                                                    type: "text",
+                                                    value: c.name,
+                                                    onChange: (e) => updateCriteriaName(c.id, e.target.value),
+                                                    className: `w-full bg-transparent text-center font-medium ${getCriteriaTypeColor(c.type)} border-none outline-none`
+                                                }),
+                                                showWeights && c.type !== 'notes' && React.createElement('div', { className: "flex items-center justify-center gap-1 text-xs" },
+                                                    React.createElement('span', { className: "text-gray-400" }, "W:"),
+                                                    React.createElement('input', {
+                                                        type: "number",
+                                                        step: "0.1",
+                                                        min: "0.1",
+                                                        value: c.weight,
+                                                        onChange: (e) => updateCriteriaWeight(c.id, parseFloat(e.target.value) || 0.1),
+                                                        className: "w-16 bg-gray-700 text-center rounded px-1 py-0.5"
+                                                    })
+                                                ),
+                                                React.createElement('button', {
+                                                    onClick: () => deleteCriteria(c.id),
+                                                    className: "absolute top-1 right-1 text-gray-500 hover:text-red-400 transition-colors"
+                                                },
+                                                    React.createElement(X, { size: 14 })
+                                                )
+                                            )
+                                        )
+                                    ),
+                                    React.createElement('th', { className: "px-4 py-3 text-center font-medium text-yellow-400 min-w-[100px]" },
+                                        "Score"
+                                    )
+                                )
+                            ),
+                            React.createElement('tbody', null,
+                                sortedItems.map((item) =>
+                                    React.createElement('tr', {
+                                        key: item.id,
+                                        className: "border-b border-gray-700 hover:bg-gray-750"
+                                    },
+                                        React.createElement('td', { className: "px-4 py-3 relative" },
+                                            React.createElement('div', { className: "flex items-center gap-2" },
+                                                React.createElement('input', {
+                                                    type: "text",
+                                                    value: item.name,
+                                                    onChange: (e) => updateItemName(item.id, e.target.value),
+                                                    className: "flex-1 bg-transparent text-white font-medium border-none outline-none"
+                                                }),
+                                                React.createElement('button', {
+                                                    onClick: () => deleteItem(item.id),
+                                                    className: "text-gray-500 hover:text-red-400 transition-colors"
+                                                },
+                                                    React.createElement(X, { size: 14 })
+                                                )
+                                            )
+                                        ),
+                                        sortedCriteria.map(c =>
+                                            React.createElement('td', { key: c.id, className: "px-4 py-3 text-center" },
+                                                c.type === 'notes' ? React.createElement('textarea', {
+                                                    value: getScore(item.id, c.id),
+                                                    onChange: (e) => updateScore(item.id, c.id, e.target.value),
+                                                    className: "w-full bg-gray-700 rounded px-2 py-1 text-sm resize-none",
+                                                    rows: 2,
+                                                    placeholder: "Notes...",
+                                                    onMouseDown: (e) => e.stopPropagation(),
+                                                    onTouchStart: (e) => e.stopPropagation()
+                                                }) : React.createElement('div', { className: "flex items-center justify-center gap-1" },
+                                                    React.createElement('button', {
+                                                        onClick: () => adjustScore(item.id, c.id, -1),
+                                                        className: "w-6 h-6 bg-gray-600 hover:bg-gray-500 rounded flex items-center justify-center transition-colors"
+                                                    },
+                                                        React.createElement(Minus, { size: 14 })
+                                                    ),
+                                                    React.createElement('input', {
+                                                        type: "number",
+                                                        step: "0.1",
+                                                        value: getScore(item.id, c.id),
+                                                        onChange: (e) => updateScore(item.id, c.id, parseFloat(e.target.value) || 0),
+                                                        className: "w-16 bg-gray-700 text-center rounded px-1 py-0.5 text-sm",
+                                                        onMouseDown: (e) => e.stopPropagation(),
+                                                        onTouchStart: (e) => e.stopPropagation()
+                                                    }),
+                                                    React.createElement('button', {
+                                                        onClick: () => adjustScore(item.id, c.id, 1),
+                                                        className: "w-6 h-6 bg-gray-600 hover:bg-gray-500 rounded flex items-center justify-center transition-colors"
+                                                    },
+                                                        React.createElement(Plus, { size: 14 })
+                                                    )
+                                                )
+                                            )
+                                        ),
+                                        React.createElement('td', { className: "px-4 py-3 text-center font-medium text-yellow-400" },
+                                            calculateWeightedScore(item.id).toFixed(1)
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    ),
+
+                    items.length === 0 && criteria.length === 0 && React.createElement('div', { className: "text-center py-12 text-gray-400" },
+                        React.createElement('h3', { className: "text-lg font-medium mb-2" }, "Welcome to Ratrix"),
+                        React.createElement('p', null, "Start by adding items and criteria to build your comparison matrix.")
+                    )
+                ),
+
+                React.createElement('input', {
+                    ref: fileInputRef,
+                    type: "file",
+                    accept: ".json",
+                    onChange: importData,
+                    className: "hidden"
+                })
+            );
+        }
+
+        ReactDOM.render(React.createElement(App), document.getElementById('root'));
+    </script>
+</body>
+</html>
